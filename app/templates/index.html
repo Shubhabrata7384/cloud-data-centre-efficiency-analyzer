@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_name }}</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">DC</div>
+        <div>
+          <h1 class="brand-title">{{ app_name }}</h1>
+          <p class="brand-subtitle">PUE, DCiE &amp; Facility Power Monitoring Dashboard</p>
+        </div>
+      </div>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#dashboard">Dashboard</a>
+        <a href="#calculator">Calculator</a>
+        <a href="#analytics">Analytics</a>
+        <a href="#comparison">Comparison</a>
+        <a href="#history">Saved History</a>
+        <a href="/docs" target="_blank" rel="noopener noreferrer">Swagger API</a>
+      </nav>
+
+      <div id="health-pill" class="health-pill" role="status" aria-live="polite">
+        <span class="health-dot" aria-hidden="true"></span>
+        <span id="health-text">Checking API…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Module 1: Dashboard Overview -->
+    <section id="dashboard" aria-labelledby="dashboard-heading">
+      <div class="hero-overview">
+        <div>
+          <h2 id="dashboard-heading">Data Centre Efficiency Overview</h2>
+          <p>
+            Evaluate how effectively facility electricity powers core IT infrastructure.
+            Track <strong>PUE</strong> (ideal = 1.00), <strong>DCiE</strong> (higher is better),
+            and non-IT overhead across cooling and remaining facility systems.
+          </p>
+        </div>
+        <div class="hero-actions">
+          <a href="#calculator" class="btn btn-primary">Open Calculator</a>
+          <a href="#comparison" class="btn btn-secondary">Compare Configurations</a>
+        </div>
+      </div>
+
+      <div class="section-header" style="margin-top: 1.15rem;">
+        <div>
+          <h3 class="section-title">Active Configuration Metrics</h3>
+          <p id="active-config-subtitle" class="section-desc">
+            Showing reference baseline (500 kW IT, 200 kW Cooling, 800 kW Total Facility Power)
+          </p>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="card kpi-card" aria-live="polite">
+          <div class="kpi-top">
+            <span class="kpi-label">Power Usage Effectiveness (PUE)</span>
+            <span id="kpi-status-badge" class="status-badge tier-moderate">Moderate</span>
+          </div>
+          <div id="kpi-pue" class="kpi-value tabular-nums">1.60</div>
+          <div class="kpi-sub">Theoretical Ideal = 1.00 (lower overhead is better)</div>
+          <div class="kpi-formula">PUE = Total Facility Power / IT Power</div>
+        </article>
+
+        <article class="card kpi-card" aria-live="polite">
+          <div class="kpi-top">
+            <span class="kpi-label">Infrastructure Efficiency (DCiE)</span>
+            <span id="kpi-dcie-badge" class="status-badge tier-moderate">62.5%</span>
+          </div>
+          <div id="kpi-dcie" class="kpi-value tabular-nums">62.5%</div>
+          <div class="progress-track" aria-hidden="true">
+            <div id="kpi-dcie-progress" class="progress-fill" style="width: 62.5%;"></div>
+          </div>
+          <div class="kpi-formula">DCiE = (IT Power / Total Facility Power) × 100</div>
+        </article>
+
+        <article class="card kpi-card" aria-live="polite">
+          <div class="kpi-top">
+            <span class="kpi-label">Total &amp; IT Equipment Power</span>
+          </div>
+          <div id="kpi-total-power" class="kpi-value tabular-nums">800 kW</div>
+          <div id="kpi-it-summary" class="kpi-sub tabular-nums">
+            IT Equipment: <strong>500 kW</strong> (62.5% of total)
+          </div>
+          <div class="kpi-formula">IT = Servers + Storage + Networking</div>
+        </article>
+
+        <article class="card kpi-card" aria-live="polite">
+          <div class="kpi-top">
+            <span class="kpi-label">Non-IT Facility Power</span>
+          </div>
+          <div id="kpi-other-power" class="kpi-value tabular-nums">100 kW</div>
+          <div id="kpi-cooling-summary" class="kpi-sub tabular-nums">
+            Cooling: <strong>200 kW</strong> (25.0%) • Other: <strong>12.5%</strong>
+          </div>
+          <div class="kpi-formula">Other = Total − IT − Cooling</div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Modules 2, 3, 4: Power Calculator + Result Explanations -->
+    <section id="calculator" aria-labelledby="calculator-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="calculator-heading" class="section-title">Power Consumption &amp; Efficiency Calculator</h2>
+          <p class="section-desc">
+            Enter consistent power readings in kW (or MW / W) to compute PUE, DCiE, Other Facility Power, and tailored recommendations.
+          </p>
+        </div>
+      </div>
+
+      <div class="two-col-layout">
+        <div class="card">
+          <form id="calculator-form" novalidate>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="calc-name">Configuration Name <span class="field-hint">(required to save or compare)</span></label>
+                <input
+                  id="calc-name"
+                  name="configuration_name"
+                  type="text"
+                  maxlength="100"
+                  placeholder="e.g., University Lab Baseline"
+                  value="Reference Data Centre"
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="calc-unit">Consistent Power Unit</label>
+                <select id="calc-unit" name="unit">
+                  <option value="kW" selected>kW (Kilowatts)</option>
+                  <option value="MW">MW (Megawatts)</option>
+                  <option value="W">W (Watts)</option>
+                </select>
+                <span class="field-hint">All values must share one unit and measurement interval.</span>
+              </div>
+
+              <div class="subpanel">
+                <div class="subpanel-header">
+                  <span class="subpanel-title">IT Equipment Power Breakdown</span>
+                  <label class="checkbox-inline">
+                    <input id="direct-it-toggle" type="checkbox" />
+                    <span>Enter total IT power directly</span>
+                  </label>
+                </div>
+
+                <div id="it-breakdown-fields" class="form-grid">
+                  <div class="form-group">
+                    <label for="calc-servers">Servers Power (<span class="unit-label">kW</span>)</label>
+                    <input
+                      id="calc-servers"
+                      name="servers_power"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value="350"
+                      required
+                    />
+                  </div>
+
+                  <div class="form-group">
+                    <label for="calc-storage">Storage Systems (<span class="unit-label">kW</span>)</label>
+                    <input
+                      id="calc-storage"
+                      name="storage_power"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value="100"
+                      required
+                    />
+                  </div>
+
+                  <div class="form-group full-width">
+                    <label for="calc-networking">Networking Equipment (<span class="unit-label">kW</span>)</label>
+                    <input
+                      id="calc-networking"
+                      name="networking_power"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value="50"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div id="it-direct-field" class="form-group hidden">
+                  <label for="calc-it-direct">Total IT Equipment Power (<span class="unit-label">kW</span>)</label>
+                  <input
+                    id="calc-it-direct"
+                    name="it_equipment_power"
+                    type="number"
+                    min="0.0001"
+                    step="any"
+                    value="500"
+                  />
+                </div>
+
+                <div class="it-sum-banner tabular-nums">
+                  <span>Calculated IT Equipment Power:</span>
+                  <strong id="computed-it-preview">500 kW</strong>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="calc-cooling">Cooling Equipment Power (<span class="unit-label">kW</span>)</label>
+                <input
+                  id="calc-cooling"
+                  name="cooling_power"
+                  type="number"
+                  min="0"
+                  step="any"
+                  value="200"
+                  required
+                />
+                <span class="field-hint">Must be zero or positive.</span>
+              </div>
+
+              <div class="form-group">
+                <label for="calc-total">Total Facility Power (<span class="unit-label">kW</span>)</label>
+                <input
+                  id="calc-total"
+                  name="total_facility_power"
+                  type="number"
+                  min="0.0001"
+                  step="any"
+                  value="800"
+                  required
+                />
+                <span class="field-hint">Must be &ge; IT Equipment + Cooling Power.</span>
+              </div>
+            </div>
+
+            <div id="calc-feedback" class="alert hidden" role="alert"></div>
+
+            <div class="btn-row" style="margin-top: 1rem;">
+              <button id="btn-calculate" type="submit" class="btn btn-primary">
+                Calculate Efficiency
+              </button>
+              <button id="btn-load-example" type="button" class="btn btn-secondary">
+                Load Example (500/200/800)
+              </button>
+              <button id="btn-add-to-compare" type="button" class="btn btn-secondary">
+                Add to Comparison
+              </button>
+              <button id="btn-save-history" type="button" class="btn btn-accent">
+                Save to History
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Module 3 & 4: Result Explanations and Threshold Guide -->
+        <div class="card explanation-stack">
+          <div class="explanation-box">
+            <h3>PUE Interpretation</h3>
+            <p id="pue-explanation-text">
+              A PUE of 1.60 means the facility draws 1.60 kW of total power for every 1.00 kW delivered to IT equipment.
+            </p>
+          </div>
+
+          <div class="explanation-box">
+            <h3>DCiE Interpretation</h3>
+            <p id="dcie-explanation-text">
+              A DCiE of 62.5% means 62.5% of total facility power directly drives IT equipment. Higher DCiE indicates better efficiency.
+            </p>
+          </div>
+
+          <div class="explanation-box">
+            <h3>Ideal Benchmark</h3>
+            <p id="ideal-pue-note">
+              A theoretical PUE of 1.00 (100.0% DCiE) represents the ideal benchmark where 100% of facility electricity powers IT equipment with zero cooling or facility overhead.
+            </p>
+          </div>
+
+          <div>
+            <h3 style="margin: 0 0 0.25rem; font-size: 0.92rem;">Documented PUE Efficiency Thresholds</h3>
+            <div class="threshold-list">
+              <div class="threshold-item">
+                <span>PUE = 1.00</span>
+                <span class="status-badge tier-ideal">Theoretical Ideal</span>
+              </div>
+              <div class="threshold-item">
+                <span>1.00 &lt; PUE &le; 1.20</span>
+                <span class="status-badge tier-very_efficient">Very Efficient</span>
+              </div>
+              <div class="threshold-item">
+                <span>1.20 &lt; PUE &le; 1.50</span>
+                <span class="status-badge tier-efficient">Efficient</span>
+              </div>
+              <div class="threshold-item">
+                <span>1.50 &lt; PUE &le; 2.00</span>
+                <span class="status-badge tier-moderate">Moderate</span>
+              </div>
+              <div class="threshold-item" style="grid-column: 1 / -1;">
+                <span>PUE &gt; 2.00 (DCiE &lt; 50.0%)</span>
+                <span class="status-badge tier-inefficient">Inefficient</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 7: Single-Configuration Recommendations -->
+    <section id="recommendations" aria-labelledby="recommendations-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="recommendations-heading" class="section-title">Rule-Based Efficiency Recommendations</h2>
+          <p class="section-desc">
+            Actionable observations derived strictly from your entered power metrics and calculated ratios.
+          </p>
+        </div>
+      </div>
+      <div id="single-recommendations-list" class="recommendations-grid"></div>
+    </section>
+
+    <!-- Module 6: Visual Analytics -->
+    <section id="analytics" aria-labelledby="analytics-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="analytics-heading" class="section-title">Visual Power &amp; Efficiency Analytics</h2>
+          <p class="section-desc">
+            Interactive Chart.js visualizations updating automatically when inputs or compared configurations change.
+          </p>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <article class="card chart-card">
+          <h3>IT Equipment vs. Cooling Power</h3>
+          <p class="chart-caption">Direct comparison for the active calculator configuration.</p>
+          <div class="chart-wrapper">
+            <canvas id="chart-it-vs-cooling"></canvas>
+          </div>
+        </article>
+
+        <article class="card chart-card">
+          <h3>Facility Power Distribution</h3>
+          <p class="chart-caption">Share of total facility electricity across IT, cooling, and other facility loads.</p>
+          <div class="chart-wrapper">
+            <canvas id="chart-facility-distribution"></canvas>
+          </div>
+        </article>
+
+        <article class="card chart-card">
+          <h3>PUE Comparison Across Configurations</h3>
+          <p class="chart-caption">Lower values indicate better infrastructure efficiency (1.00 = theoretical ideal).</p>
+          <div class="chart-wrapper">
+            <canvas id="chart-pue-comparison"></canvas>
+          </div>
+        </article>
+
+        <article class="card chart-card">
+          <h3>DCiE (%) Comparison Across Configurations</h3>
+          <p class="chart-caption">Higher DCiE percentages indicate a larger share of electricity reaching IT loads.</p>
+          <div class="chart-wrapper">
+            <canvas id="chart-dcie-comparison"></canvas>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Module 5: Configuration Comparison -->
+    <section id="comparison" aria-labelledby="comparison-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="comparison-heading" class="section-title">Multi-Configuration Comparison</h2>
+          <p class="section-desc">
+            Compare multiple data centre setups side by side. Add custom configurations or reset to standard academic scenarios.
+          </p>
+        </div>
+        <div class="btn-row">
+          <button id="btn-reset-presets" type="button" class="btn btn-secondary btn-sm">
+            Reset Sample Presets (A / B / C)
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <form id="comparison-add-form" class="comparison-form-row" novalidate>
+          <div class="form-group">
+            <label for="cmp-name">Configuration Name</label>
+            <input
+              id="cmp-name"
+              type="text"
+              maxlength="100"
+              placeholder="e.g., Configuration D: Hot-Aisle Containment"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label for="cmp-it">IT Power (<span class="cmp-unit-label">kW</span>)</label>
+            <input id="cmp-it" type="number" min="0.0001" step="any" placeholder="500" required />
+          </div>
+          <div class="form-group">
+            <label for="cmp-cooling">Cooling (<span class="cmp-unit-label">kW</span>)</label>
+            <input id="cmp-cooling" type="number" min="0" step="any" placeholder="120" required />
+          </div>
+          <div class="form-group">
+            <label for="cmp-total">Total Facility (<span class="cmp-unit-label">kW</span>)</label>
+            <input id="cmp-total" type="number" min="0.0001" step="any" placeholder="700" required />
+          </div>
+          <button type="submit" class="btn btn-primary">Add Configuration</button>
+        </form>
+
+        <div id="comparison-feedback" class="alert hidden" role="alert"></div>
+
+        <div id="comparison-summary" class="comparison-summary-banner">
+          <span>Loading comparison summary…</span>
+        </div>
+
+        <div class="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th>Configuration</th>
+                <th>IT Power</th>
+                <th>Cooling Power</th>
+                <th>Other Power</th>
+                <th>Total Facility</th>
+                <th>Calculated PUE</th>
+                <th>Calculated DCiE</th>
+                <th>Efficiency Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="comparison-table-body"></tbody>
+          </table>
+        </div>
+
+        <div style="margin-top: 1.15rem;">
+          <h3 style="margin: 0 0 0.65rem; font-size: 1rem;">Comparative Recommendations</h3>
+          <div id="comparison-recommendations-list" class="recommendations-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Module 8: Optional SQLite Configuration History -->
+    <section id="history" aria-labelledby="history-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="history-heading" class="section-title">Saved Configuration History (SQLite)</h2>
+          <p class="section-desc">
+            Persist evaluated configurations in SQLite, reload them into the calculator, add them to comparison, or delete entries.
+          </p>
+        </div>
+        <button id="btn-refresh-history" type="button" class="btn btn-secondary btn-sm">
+          Refresh History
+        </button>
+      </div>
+
+      <div class="card">
+        <div id="history-feedback" class="alert hidden" role="alert"></div>
+        <div class="table-responsive">
+          <table>
+            <thead>
+              <tr>
+                <th>Saved Name</th>
+                <th>IT Power</th>
+                <th>Cooling</th>
+                <th>Other</th>
+                <th>Total</th>
+                <th>PUE</th>
+                <th>DCiE</th>
+                <th>Status</th>
+                <th>Saved At (UTC)</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="history-table-body">
+              <tr>
+                <td colspan="10" class="empty-state">Loading saved configurations…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    Cloud-Based Data Centre Power Consumption and Efficiency Analyzer &bull; FastAPI + Chart.js + Optional SQLite
+  </footer>
+
+  <script src="/static/assets/chart.umd.min.js"></script>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
