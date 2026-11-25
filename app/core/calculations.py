@@ -1,16 +1,25 @@
 """Core mathematical calculations for data centre power and efficiency metrics."""
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-import math
-from typing import Optional, Sequence
+from decimal import Decimal
 
-ALLOWED_POWER_UNITS = ("kW", "MW", "W")
+from app.core.exceptions import DomainValidationError
+from app.core.numeric import (
+    IT_BREAKDOWN_TOLERANCE,
+    allocate_percentage_shares,
+    decimal_context,
+    format_pue_for_display,
+    round_percentage,
+    round_power,
+    round_pue,
+    to_decimal,
+)
+from app.core.units import PowerUnit, validate_power_bound, validate_unit
 
 
 @dataclass(frozen=True)
 class EfficiencyClassification:
-    """Documented efficiency tier derived from PUE."""
+    """Documented efficiency tier derived from unrounded PUE."""
 
     tier: str
     status: str
@@ -19,108 +28,116 @@ class EfficiencyClassification:
 
 @dataclass(frozen=True)
 class CalculationInput:
-    """Validated input parameters for a single calculation."""
+    """Validated Decimal input parameters for a single efficiency calculation."""
 
-    it_equipment_power: float
-    cooling_power: float
-    total_facility_power: float
-    unit: str = "kW"
-    configuration_name: Optional[str] = None
-    servers_power: Optional[float] = None
-    storage_power: Optional[float] = None
-    networking_power: Optional[float] = None
+    it_equipment_power: Decimal | int | float | str | None = None
+    cooling_power: Decimal | int | float | str = Decimal("0")
+    total_facility_power: Decimal | int | float | str = Decimal("0")
+    unit: PowerUnit | str = "kW"
+    configuration_name: str | None = None
+    servers_power: Decimal | int | float | str | None = None
+    storage_power: Decimal | int | float | str | None = None
+    networking_power: Decimal | int | float | str | None = None
+
+    def __post_init__(self) -> None:
+        if self.it_equipment_power is not None:
+            object.__setattr__(
+                self,
+                "it_equipment_power",
+                to_decimal(
+                    self.it_equipment_power,
+                    "IT equipment power",
+                    field="it_equipment_power",
+                ),
+            )
+        object.__setattr__(
+            self,
+            "cooling_power",
+            to_decimal(self.cooling_power, "Cooling power", field="cooling_power"),
+        )
+        object.__setattr__(
+            self,
+            "total_facility_power",
+            to_decimal(
+                self.total_facility_power,
+                "Total facility power",
+                field="total_facility_power",
+            ),
+        )
+        if self.servers_power is not None:
+            object.__setattr__(
+                self,
+                "servers_power",
+                to_decimal(self.servers_power, "Servers power", field="servers_power"),
+            )
+        if self.storage_power is not None:
+            object.__setattr__(
+                self,
+                "storage_power",
+                to_decimal(self.storage_power, "Storage power", field="storage_power"),
+            )
+        if self.networking_power is not None:
+            object.__setattr__(
+                self,
+                "networking_power",
+                to_decimal(self.networking_power, "Networking power", field="networking_power"),
+            )
 
 
 @dataclass(frozen=True)
 class CalculationResult:
-    """Exact calculated metrics and explanations for a data centre configuration."""
+    """Exact Decimal calculated metrics and explanations for a data centre configuration."""
 
-    configuration_name: Optional[str]
-    unit: str
-    servers_power: Optional[float]
-    storage_power: Optional[float]
-    networking_power: Optional[float]
-    it_equipment_power: float
-    cooling_power: float
-    other_facility_power: float
-    total_facility_power: float
-    pue: float
-    dcie: float
-    it_share_percent: float
-    cooling_share_percent: float
-    other_share_percent: float
+    configuration_name: str | None
+    unit: PowerUnit
+    servers_power: Decimal | None
+    storage_power: Decimal | None
+    networking_power: Decimal | None
+    it_equipment_power: Decimal
+    cooling_power: Decimal
+    other_facility_power: Decimal
+    total_facility_power: Decimal
+    pue: Decimal
+    dcie: Decimal
+    it_share_percent: Decimal
+    cooling_share_percent: Decimal
+    other_share_percent: Decimal
     efficiency_tier: str
     efficiency_status: str
     pue_explanation: str
     dcie_explanation: str
     ideal_pue_note: str
+    raw_pue: Decimal = Decimal("1")
 
 
-@dataclass(frozen=True)
-class ComparisonResult:
-    """Aggregated comparison metrics across two or more configurations."""
+def classify_efficiency(pue: Decimal | float | int | str) -> EfficiencyClassification:
+    """Classify infrastructure efficiency using exact unrounded PUE thresholds."""
+    pue_dec = to_decimal(pue, "PUE", field="pue")
+    if pue_dec < Decimal("1"):
+        raise DomainValidationError(
+            "PUE must be a finite number greater than or equal to 1.0.",
+            field="pue",
+        )
 
-    unit: str
-    results: list[CalculationResult]
-    best_configuration: str
-    worst_configuration: str
-    best_pue: float
-    worst_pue: float
-    best_dcie: float
-    worst_dcie: float
-    pue_spread: float
-    dcie_spread: float
-    equal_it_load: bool
-    facility_power_difference: Optional[float]
-
-
-def _to_decimal(value: float | int | str, field_name: str) -> Decimal:
-    """Convert numeric input to a finite Decimal while rejecting booleans and NaN/Inf."""
-    if isinstance(value, bool):
-        raise ValueError(f"{field_name} must be a numeric value, not a boolean.")
-    try:
-        numeric = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{field_name} must be a valid number.") from exc
-    if not math.isfinite(numeric):
-        raise ValueError(f"{field_name} must be a finite number.")
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, ValueError) as exc:
-        raise ValueError(f"{field_name} could not be parsed as a decimal.") from exc
-
-
-def _round_decimal(value: Decimal, places: int) -> float:
-    """Round Decimal cleanly and normalize -0.0 to 0.0."""
-    quant = Decimal("1").scaleb(-places)
-    rounded = float(value.quantize(quant, rounding=ROUND_HALF_UP))
-    return 0.0 if rounded == 0.0 else rounded
-
-
-def classify_efficiency(pue: float) -> EfficiencyClassification:
-    """Classify infrastructure efficiency using clearly documented PUE thresholds."""
-    if isinstance(pue, bool) or not math.isfinite(pue) or pue < 1.0:
-        raise ValueError("PUE must be a finite number greater than or equal to 1.0.")
-
-    if pue == 1.0:
+    if pue_dec == Decimal("1"):
         return EfficiencyClassification(
             tier="ideal",
             status="Theoretical Ideal",
             summary="100% of facility power reaches IT equipment with zero infrastructure overhead.",
         )
-    if pue <= 1.20:
+    if pue_dec <= Decimal("1.20"):
         return EfficiencyClassification(
             tier="very_efficient",
             status="Very Efficient",
             summary="Very low cooling and facility overhead relative to IT equipment power.",
         )
-    if pue <= 1.50:
+    if pue_dec <= Decimal("1.50"):
         return EfficiencyClassification(
             tier="efficient",
             status="Efficient",
             summary="Well-managed infrastructure with moderate non-IT overhead.",
         )
-    if pue <= 2.00:
+    if pue_dec <= Decimal("2.00"):
         return EfficiencyClassification(
             tier="moderate",
             status="Moderate",
@@ -135,125 +152,196 @@ def classify_efficiency(pue: float) -> EfficiencyClassification:
 
 def resolve_it_equipment_power(
     *,
-    it_equipment_power: Optional[float] = None,
-    servers_power: Optional[float] = None,
-    storage_power: Optional[float] = None,
-    networking_power: Optional[float] = None,
-) -> tuple[float, Optional[float], Optional[float], Optional[float]]:
-    """Resolve IT equipment power either from subsystem inputs or direct total."""
-    breakdown_values = (servers_power, storage_power, networking_power)
-    has_breakdown = any(v is not None for v in breakdown_values)
+    it_equipment_power: Decimal | float | int | str | None = None,
+    servers_power: Decimal | float | int | str | None = None,
+    storage_power: Decimal | float | int | str | None = None,
+    networking_power: Decimal | float | int | str | None = None,
+    unit: PowerUnit = "kW",
+) -> tuple[Decimal, Decimal | None, Decimal | None, Decimal | None]:
+    """Resolve exact unrounded IT equipment power while preserving omitted subsystems as None."""
+    has_breakdown = any(v is not None for v in (servers_power, storage_power, networking_power))
 
     if not has_breakdown:
         if it_equipment_power is None:
-            raise ValueError(
-                "Provide either IT equipment power or server, storage, and networking power."
+            raise DomainValidationError(
+                "Provide either IT equipment power or server, storage, and networking power.",
+                field="it_equipment_power",
             )
-        it_dec = _to_decimal(it_equipment_power, "IT equipment power")
+        it_dec = to_decimal(it_equipment_power, "IT equipment power", field="it_equipment_power")
         if it_dec <= Decimal("0"):
-            raise ValueError("IT equipment power must be greater than zero.")
-        return _round_decimal(it_dec, 4), None, None, None
+            raise DomainValidationError(
+                "IT equipment power must be greater than zero.",
+                field="it_equipment_power",
+            )
+        validate_power_bound(
+            it_dec, unit, field_label="IT equipment power", field="it_equipment_power"
+        )
+        return it_dec, None, None, None
 
-    s_dec = _to_decimal(0.0 if servers_power is None else servers_power, "Servers power")
-    st_dec = _to_decimal(0.0 if storage_power is None else storage_power, "Storage power")
-    n_dec = _to_decimal(
-        0.0 if networking_power is None else networking_power, "Networking power"
+    s_dec = (
+        to_decimal(servers_power, "Servers power", field="servers_power")
+        if servers_power is not None
+        else None
+    )
+    st_dec = (
+        to_decimal(storage_power, "Storage power", field="storage_power")
+        if storage_power is not None
+        else None
+    )
+    n_dec = (
+        to_decimal(networking_power, "Networking power", field="networking_power")
+        if networking_power is not None
+        else None
     )
 
-    for label, dec in (
-        ("Servers power", s_dec),
-        ("Storage power", st_dec),
-        ("Networking power", n_dec),
+    for label, field_key, dec in (
+        ("Servers power", "servers_power", s_dec),
+        ("Storage power", "storage_power", st_dec),
+        ("Networking power", "networking_power", n_dec),
     ):
-        if dec < Decimal("0"):
-            raise ValueError(f"{label} cannot be negative.")
+        if dec is not None:
+            if dec < Decimal("0"):
+                raise DomainValidationError(f"{label} cannot be negative.", field=field_key)
+            validate_power_bound(dec, unit, field_label=label, field=field_key)
 
-    breakdown_sum = s_dec + st_dec + n_dec
-    if breakdown_sum <= Decimal("0"):
-        raise ValueError(
-            "Combined IT equipment power (servers + storage + networking) must be greater than zero."
+    with decimal_context():
+        breakdown_sum = sum(
+            (dec for dec in (s_dec, st_dec, n_dec) if dec is not None),
+            Decimal("0"),
+        )
+        if breakdown_sum <= Decimal("0"):
+            raise DomainValidationError(
+                "Combined IT equipment power (servers + storage + networking) must be greater than zero.",
+                field="it_equipment_power",
+            )
+        validate_power_bound(
+            breakdown_sum,
+            unit,
+            field_label="Combined IT equipment power",
+            field="it_equipment_power",
         )
 
-    if it_equipment_power is not None:
-        direct_dec = _to_decimal(it_equipment_power, "IT equipment power")
-        if abs(direct_dec - breakdown_sum) > Decimal("0.0001"):
-            raise ValueError(
-                "IT equipment power must equal the sum of servers, storage, and networking power."
+        if it_equipment_power is not None:
+            direct_dec = to_decimal(
+                it_equipment_power,
+                "IT equipment power",
+                field="it_equipment_power",
             )
+            validate_power_bound(
+                direct_dec,
+                unit,
+                field_label="IT equipment power",
+                field="it_equipment_power",
+            )
+            if abs(direct_dec - breakdown_sum) > IT_BREAKDOWN_TOLERANCE:
+                raise DomainValidationError(
+                    "IT equipment power must equal the sum of servers, storage, and networking power.",
+                    field="it_equipment_power",
+                )
 
-    return (
-        _round_decimal(breakdown_sum, 4),
-        _round_decimal(s_dec, 4),
-        _round_decimal(st_dec, 4),
-        _round_decimal(n_dec, 4),
-    )
+    return breakdown_sum, s_dec, st_dec, n_dec
+
+
+def _format_power_text(value: Decimal) -> str:
+    """Format Decimal power values concisely without scientific notation."""
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
 
 
 def calculate_power_metrics(data: CalculationInput) -> CalculationResult:
-    """Compute PUE, DCiE, Other Facility Power, shares, and explanations."""
-    if data.unit not in ALLOWED_POWER_UNITS:
-        raise ValueError(
-            f"Unsupported power unit '{data.unit}'. Allowed units: {', '.join(ALLOWED_POWER_UNITS)}."
-        )
+    """Compute PUE, DCiE, Other Facility Power, shares, and explanations in Decimal."""
+    unit = validate_unit(data.unit)
 
-    it_val, srv_val, sto_val, net_val = resolve_it_equipment_power(
+    it_dec, srv_dec, sto_dec, net_dec = resolve_it_equipment_power(
         it_equipment_power=data.it_equipment_power,
         servers_power=data.servers_power,
         storage_power=data.storage_power,
         networking_power=data.networking_power,
+        unit=unit,
     )
 
-    it_dec = _to_decimal(it_val, "IT equipment power")
-    cool_dec = _to_decimal(data.cooling_power, "Cooling power")
-    total_dec = _to_decimal(data.total_facility_power, "Total facility power")
+    cool_dec = to_decimal(data.cooling_power, "Cooling power", field="cooling_power")
+    total_dec = to_decimal(
+        data.total_facility_power,
+        "Total facility power",
+        field="total_facility_power",
+    )
 
     if it_dec <= Decimal("0"):
-        raise ValueError("IT equipment power must be greater than zero.")
+        raise DomainValidationError(
+            "IT equipment power must be greater than zero.",
+            field="it_equipment_power",
+        )
     if cool_dec < Decimal("0"):
-        raise ValueError("Cooling power cannot be negative.")
+        raise DomainValidationError(
+            "Cooling power cannot be negative.",
+            field="cooling_power",
+        )
     if total_dec <= Decimal("0"):
-        raise ValueError("Total facility power must be greater than zero.")
-
-    if total_dec < (it_dec + cool_dec):
-        raise ValueError(
-            f"Total facility power ({_round_decimal(total_dec, 4):g} {data.unit}) cannot be less than "
-            f"IT equipment power plus cooling power ({_round_decimal(it_dec + cool_dec, 4):g} {data.unit})."
+        raise DomainValidationError(
+            "Total facility power must be greater than zero.",
+            field="total_facility_power",
         )
 
-    other_dec = total_dec - it_dec - cool_dec
-    if other_dec < Decimal("0"):
-        raise ValueError("Other facility power cannot be negative.")
+    validate_power_bound(cool_dec, unit, field_label="Cooling power", field="cooling_power")
+    validate_power_bound(
+        total_dec,
+        unit,
+        field_label="Total facility power",
+        field="total_facility_power",
+    )
 
-    # Guard against division by zero even after validation
-    if it_dec == Decimal("0") or total_dec == Decimal("0"):
-        raise ValueError("Cannot calculate metrics when IT or total power is zero.")
+    with decimal_context():
+        it_plus_cooling = it_dec + cool_dec
+        if total_dec < it_plus_cooling:
+            raise DomainValidationError(
+                f"Total facility power ({_format_power_text(total_dec)} {unit}) cannot be less than "
+                f"IT equipment power plus cooling power ({_format_power_text(it_plus_cooling)} {unit}).",
+                field="total_facility_power",
+            )
 
-    pue_dec = total_dec / it_dec
-    dcie_dec = (it_dec / total_dec) * Decimal("100")
+        other_dec = total_dec - it_dec - cool_dec
+        if other_dec < Decimal("0"):
+            raise DomainValidationError(
+                "Other facility power cannot be negative.",
+                field="total_facility_power",
+            )
 
-    it_share_dec = (it_dec / total_dec) * Decimal("100")
-    cool_share_dec = (cool_dec / total_dec) * Decimal("100")
-    other_share_dec = (other_dec / total_dec) * Decimal("100")
+        if it_dec == Decimal("0") or total_dec == Decimal("0"):
+            raise DomainValidationError("Cannot calculate metrics when IT or total power is zero.")
 
-    pue = _round_decimal(pue_dec, 4)
-    dcie = _round_decimal(dcie_dec, 2)
-    other_power = _round_decimal(other_dec, 4)
-    total_power = _round_decimal(total_dec, 4)
-    cool_power = _round_decimal(cool_dec, 4)
-    it_power = _round_decimal(it_dec, 4)
+        pue_dec = total_dec / it_dec
+        dcie_dec = (it_dec / total_dec) * Decimal("100")
 
-    classification = classify_efficiency(pue)
-    overhead_per_it = _round_decimal(pue_dec - Decimal("1"), 2)
+    classification = classify_efficiency(pue_dec)
 
+    it_share_pct, cool_share_pct, other_share_pct = allocate_percentage_shares(
+        [it_dec, cool_dec, other_dec],
+        total_dec,
+    )
+
+    pue = round_pue(pue_dec)
+    dcie = round_percentage(dcie_dec)
+    other_power = round_power(other_dec)
+    total_power = round_power(total_dec)
+    cool_power = round_power(cool_dec)
+    it_power = round_power(it_dec)
+    srv_out = round_power(srv_dec) if srv_dec is not None else None
+    sto_out = round_power(sto_dec) if sto_dec is not None else None
+    net_out = round_power(net_dec) if net_dec is not None else None
+
+    pue_display, overhead_display = format_pue_for_display(pue_dec)
     pue_explanation = (
-        f"A PUE of {pue:.2f} means the facility draws {pue:.2f} {data.unit} of total power "
-        f"for every 1.00 {data.unit} delivered to IT equipment "
-        f"({overhead_per_it:.2f} {data.unit} per {data.unit} of IT load goes to cooling and other overhead). "
+        f"A PUE of {pue_display} means the facility draws {pue_display} {unit} of total power "
+        f"for every 1.00 {unit} delivered to IT equipment "
+        f"({overhead_display} {unit} per {unit} of IT load goes to cooling and other overhead). "
         f"Status: {classification.status} — {classification.summary}"
     )
     dcie_explanation = (
         f"A DCiE of {dcie:.1f}% means {dcie:.1f}% of total facility power directly drives IT equipment "
-        f"({it_power:g} {data.unit} out of {total_power:g} {data.unit}). "
+        f"({_format_power_text(it_power)} {unit} out of {_format_power_text(total_power)} {unit}). "
         f"Higher DCiE percentages represent greater infrastructure efficiency."
     )
     ideal_pue_note = (
@@ -265,69 +353,23 @@ def calculate_power_metrics(data: CalculationInput) -> CalculationResult:
 
     return CalculationResult(
         configuration_name=clean_name or None,
-        unit=data.unit,
-        servers_power=srv_val,
-        storage_power=sto_val,
-        networking_power=net_val,
+        unit=unit,
+        servers_power=srv_out,
+        storage_power=sto_out,
+        networking_power=net_out,
         it_equipment_power=it_power,
         cooling_power=cool_power,
         other_facility_power=other_power,
         total_facility_power=total_power,
         pue=pue,
         dcie=dcie,
-        it_share_percent=_round_decimal(it_share_dec, 2),
-        cooling_share_percent=_round_decimal(cool_share_dec, 2),
-        other_share_percent=_round_decimal(other_share_dec, 2),
+        it_share_percent=it_share_pct,
+        cooling_share_percent=cool_share_pct,
+        other_share_percent=other_share_pct,
         efficiency_tier=classification.tier,
         efficiency_status=classification.status,
         pue_explanation=pue_explanation,
         dcie_explanation=dcie_explanation,
         ideal_pue_note=ideal_pue_note,
-    )
-
-
-def compare_configurations(inputs: Sequence[CalculationInput]) -> ComparisonResult:
-    """Compare two or more validated configurations using a consistent power unit."""
-    if len(inputs) < 2:
-        raise ValueError("At least two configurations are required for comparison.")
-
-    units = {item.unit for item in inputs}
-    if len(units) != 1:
-        raise ValueError("All configurations being compared must use the same power unit.")
-
-    unit = inputs[0].unit
-    results = [calculate_power_metrics(item) for item in inputs]
-
-    for idx, result in enumerate(results, start=1):
-        if not result.configuration_name:
-            raise ValueError(f"Configuration #{idx} must include a non-empty name.")
-
-    best = min(results, key=lambda r: (r.pue, r.total_facility_power))
-    worst = max(results, key=lambda r: (r.pue, r.total_facility_power))
-
-    pue_spread = _round_decimal(Decimal(str(worst.pue)) - Decimal(str(best.pue)), 4)
-    dcie_spread = _round_decimal(Decimal(str(best.dcie)) - Decimal(str(worst.dcie)), 2)
-
-    it_loads = {r.it_equipment_power for r in results}
-    equal_it_load = len(it_loads) == 1
-    facility_power_difference: Optional[float] = None
-    if equal_it_load:
-        facility_power_difference = _round_decimal(
-            Decimal(str(worst.total_facility_power)) - Decimal(str(best.total_facility_power)),
-            4,
-        )
-
-    return ComparisonResult(
-        unit=unit,
-        results=results,
-        best_configuration=best.configuration_name or "Best Configuration",
-        worst_configuration=worst.configuration_name or "Worst Configuration",
-        best_pue=best.pue,
-        worst_pue=worst.pue,
-        best_dcie=best.dcie,
-        worst_dcie=worst.dcie,
-        pue_spread=pue_spread,
-        dcie_spread=dcie_spread,
-        equal_it_load=equal_it_load,
-        facility_power_difference=facility_power_difference,
+        raw_pue=pue_dec,
     )

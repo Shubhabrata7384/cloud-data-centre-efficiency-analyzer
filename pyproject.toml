@@ -1,0 +1,79 @@
+[project]
+name = "data-centre-efficiency-analyzer"
+version = "2.0.0"
+description = "Cloud-Based Data Centre Power Consumption and Efficiency Analyzer"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.135.0,<1.0.0",
+    "uvicorn[standard]>=0.34.0,<1.0.0",
+    "pydantic>=2.10.0,<3.0.0",
+    "pydantic-settings>=2.7.0,<3.0.0",
+    "python-dotenv>=1.0.1,<2.0.0",
+    "jinja2>=3.1.4,<4.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0,<10.0.0",
+    "pytest-cov>=6.0.0,<8.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "hypothesis>=6.100.0,<7.0.0",
+    "ruff>=0.9.0,<1.0.0",
+    "mypy>=1.14.0,<3.0.0",
+    "pip-audit>=2.7.0,<3.0.0",
+    "playwright>=1.49.0,<2.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+omit = [
+    "app/__init__.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "\\.\\.\\.",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "S", "UP", "RUF"]
+ignore = [
+    "E501",  # Handled by formatter where practical; long narrative strings stay readable
+    "S101",  # Allow assert in tests (configured per-file below too)
+    "B008",  # FastAPI Depends() in function defaults
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S105", "S106", "S108", "S603"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unused_ignores = true
+warn_return_any = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+mypy_path = "."
+files = ["app"]
+
+[[tool.mypy.overrides]]
+module = ["dotenv", "dotenv.*"]
+ignore_missing_imports = true

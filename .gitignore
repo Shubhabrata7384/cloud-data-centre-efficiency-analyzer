@@ -10,6 +10,7 @@ __pycache__/
 *$py.class
 .pytest_cache/
 .coverage
+coverage/
 htmlcov/
 *.egg-info/
 dist/
@@ -32,6 +33,10 @@ data/
 # Logs and local artifacts
 *.log
 logs/
+coverage.json
+node_modules/
+frontend/playwright-report/
+frontend/test-results/
 
 # OS and IDE files
 .DS_Store

@@ -1,10 +1,10 @@
 """Integration tests for FastAPI endpoints, Swagger docs, and optional SQLite storage."""
 
 from pathlib import Path
-from fastapi.testclient import TestClient
-import pytest
 
+import pytest
 from app.main import app
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture
@@ -18,9 +18,13 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 def test_dashboard_and_swagger_routes(client: TestClient) -> None:
+    import re
+
     root_res = client.get("/")
     assert root_res.status_code == 200
     assert "Cloud-Based Data Centre Power Consumption and Efficiency Analyzer" in root_res.text
+    assert '<div id="root"></div>' in root_res.text
+    assert 'data-base-path="/"' in root_res.text
 
     docs_res = client.get("/docs")
     assert docs_res.status_code == 200
@@ -32,13 +36,9 @@ def test_dashboard_and_swagger_routes(client: TestClient) -> None:
     assert "/api/compare" in paths
     assert "/api/configurations" in paths
 
-    for static_path in (
-        "/static/css/styles.css",
-        "/static/js/app.js",
-        "/static/js/api.js",
-        "/static/js/charts.js",
-        "/static/assets/chart.umd.min.js",
-    ):
+    asset_urls = re.findall(r'(?:src|href)="(/static/dist/[^"]+)"', root_res.text)
+    assert asset_urls, "Expected built SPA assets referenced in root HTML"
+    for static_path in asset_urls:
         asset_res = client.get(static_path)
         assert asset_res.status_code == 200, f"Failed serving {static_path}"
 

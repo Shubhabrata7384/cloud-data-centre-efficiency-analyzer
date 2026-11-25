@@ -2,138 +2,74 @@
 
 ## 1. Architectural Overview
 
-The **Cloud-Based Data Centre Power Consumption and Efficiency Analyzer** uses a lightweight, modular three-layer web architecture designed for clarity, local Ubuntu execution, and straightforward AWS EC2 deployment:
+The **Cloud-Based Data Centre Power Consumption and Efficiency Analyzer** is implemented as a **hardened modular layered monolith** inside one deployable FastAPI application with strict layer boundaries:
 
-1. **Presentation Layer (Frontend)**: HTML5 (`app/templates/index.html`), CSS3 (`app/static/css/styles.css`), Vanilla JavaScript (`app/static/js/app.js`), and Chart.js (visual analytics).
-2. **Application & API Layer (Backend)**: Python FastAPI (`app/main.py`, `app/api/routes.py`, `app/schemas.py`) serving both the dashboard page and structured JSON REST endpoints.
-3. **Domain & Persistence Layer**:
-   - **Calculation Engine** (`app/core/calculations.py`): Validates power inputs and computes PUE, DCiE, Other Facility Power, power shares, and efficiency ratings using exact `Decimal` arithmetic.
-   - **Recommendation Service** (`app/services/recommendations.py`): Generates rule-based recommendations strictly from validated user inputs and calculated outputs.
-   - **Optional SQLite Persistence** (`app/database/db.py`, `app/database/models.py`): Lightweight standard-library `sqlite3` storage for saving, listing, and deleting configuration history.
-
----
-
-## 2. Project Directory Structure
-
-```text
-data-centre-efficiency-analyzer/
-├── app/
-│   ├── __init__.py
-│   ├── config.py                # Environment-based runtime configuration
-│   ├── main.py                  # FastAPI app factory, static mount, exception handlers
-│   ├── schemas.py               # Pydantic v2 request/response schemas & validation
-│   ├── api/
-│   │   ├── __init__.py
-│   │   └── routes.py            # REST endpoints & dashboard HTML route
-│   ├── core/
-│   │   ├── __init__.py
-│   │   └── calculations.py      # PUE, DCiE, other facility power, & comparison logic
-│   ├── services/
-│   │   ├── __init__.py
-│   │   └── recommendations.py   # Rule-based recommendation engine
-│   ├── database/
-│   │   ├── __init__.py
-│   │   ├── db.py                # SQLite connection management & schema initialization
-│   │   └── models.py            # CRUD repository functions for saved configurations
-│   ├── templates/
-│   │   └── index.html           # Dashboard, calculator, comparison, & history UI
-│   └── static/
-│       ├── css/
-│       │   └── styles.css       # Responsive dashboard styling
-│       ├── js/
-│       │   └── app.js           # Fetch API integration, DOM state, & Chart.js charts
-│       └── assets/              # Static icons/assets
-├── tests/
-│   ├── __init__.py
-│   ├── test_calculations.py     # Mathematical unit tests
-│   ├── test_validation.py       # Edge-case and invalid input tests
-│   └── test_api.py              # FastAPI endpoint & SQLite integration tests
-├── docs/
-│   ├── architecture.md          # System architecture & data flow documentation
-│   └── deployment.md            # AWS EC2 setup, systemd, and operations guide
-├── .env.example                 # Template for environment variables
-├── .gitignore                   # Excludes .venv, .env, *.db, caches
-├── requirements.txt             # Python dependencies
-├── README.md                    # Complete project & viva guide
-└── run.py                       # Uvicorn entry point
-```
+1. **API & Middleware Layer (`app/api/`, `app/main.py`):** Pure ASGI middleware (`RequestContextMiddleware`, `SecurityHeadersMiddleware`, `TrustedHostMiddleware`, `RequestBodyLimitMiddleware`, `RateLimitMiddleware`), constant-time API-key authentication (`app/api/deps.py`), unified error envelope handlers (`app/api/errors.py`), SPA entry routes with SHA-384 SRI (`app/api/web.py`), versioned endpoints (`app/api/v1/`), and deprecated `/api/` aliases (`app/api/compat.py`).
+2. **Schema & Validation Layer (`app/schemas/`):** Pydantic v2 request/response contracts converting JSON numbers and numeric strings directly to `decimal.Decimal` (`JsonDecimal` for JSON numeric responses), enforcing physical bounds and cross-field invariants.
+3. **Application Service Layer (`app/services/`):** Coordinates domain calculations (`efficiency_service.py`) and persistence operations (`history_service.py`) without containing raw SQL or HTTP logic.
+4. **Pure Domain Core (`app/core/`):** Zero dependencies on FastAPI, Pydantic, or SQLite. Encapsulates guarded 50-digit `Decimal` math (`numeric.py`), unit limits (`units.py`), PUE/DCiE engine (`calculations.py`), tie-aware comparisons (`comparison.py`), domain exceptions (`exceptions.py`), and deterministic recommendations (`recommendations.py`).
+5. **Repository & Persistence Layer (`app/repository/`):** Defines `ConfigurationRepository` `Protocol` (`base.py`), `SqliteConfigurationRepository` (`sqlite_repo.py`) with WAL mode, numbered SQL migrations (`migrations/`), connection-per-operation cleanup, and verified online SQLite backup/restore utilities (`backup.py`).
+6. **Presentation Layer (`frontend/`, `app/templates/index.html`, `app/static/dist/`):** Vite 6 built React 19 + TypeScript (strict) + Tailwind CSS v4 (custom UI primitives without heavy third-party widget libraries) + React Hook Form + `zod/mini` (with `jitless: true`) + TanStack Query v5 + `decimal.js` + lazy-loaded Chart.js v4 SPA served as static assets from `/static/dist/` with strict CSP (`default-src 'self'`), `no-store` HTML caching, dynamic manifest SHA-384 SRI, `<meta name="history-auth-required">` / `<meta name="docs-enabled">` discovery, and volatile in-memory session API-key unlocking (`AuthDialog`).
 
 ---
 
-## 3. Component Interactions & Data Flow
+## 2. Backend Architecture Diagram
 
 ```mermaid
 flowchart LR
-    User["User Browser (HTML5 / CSS3 / JS + Chart.js)"] -->|GET /| Main["FastAPI App (app/main.py)"]
-    User -->|POST /api/calculate| Routes["API Router (app/api/routes.py)"]
-    User -->|POST /api/compare| Routes
-    User -->|GET, POST, DELETE /api/configurations| Routes
-
-    Routes --> Schemas["Pydantic Schemas (app/schemas.py)"]
-    Schemas --> Calc["Calculation Engine (app/core/calculations.py)"]
-    Calc --> Recs["Recommendation Service (app/services/recommendations.py)"]
-    Routes --> DB["SQLite Repository (app/database/models.py & db.py)"]
-    DB --> SQLite[("SQLite DB (configurations.db)")]
+    Browser["Browser / API Clients"] -->|"HTTPS :443"| Nginx["Nginx Reverse Proxy (TLS, Rate Limit, 64 KiB Cap)"]
+    Nginx -->|"HTTP 127.0.0.1:8000"| Uvicorn["Uvicorn ASGI (--workers 1 --proxy-headers)"]
+    Uvicorn --> MW["ASGI Middleware (RequestID, SecurityHeaders/CSP, TrustedHost, BodyLimit, RateLimit)"]
+    MW --> Routes["FastAPI Routers (web, health, /api/v1, deprecated /api)"]
+    Routes --> Auth["Auth & DI (app/api/deps.py)"]
+    Routes --> Schemas["Pydantic v2 Decimal Schemas (app/schemas/)"]
+    Schemas --> Services["Application Services (app/services/)"]
+    Services --> Core["Pure Decimal Core (app/core/)"]
+    Services --> Repo["ConfigurationRepository Protocol (app/repository/base.py)"]
+    Repo --> SqliteRepo["SqliteConfigurationRepository (WAL + Migrations)"]
+    SqliteRepo --> SQLite[("SQLite DB (data/configurations.db)")]
 ```
 
-### Request Lifecycle
+---
 
-1. **Page Load (`GET /`)**: FastAPI serves `app/templates/index.html` and static assets under `/static`. The browser initializes default reference metrics, fetches saved history from `GET /api/configurations` (if history DB is enabled), and renders Chart.js visualizations.
-2. **Single Calculation (`POST /api/calculate`)**:
-   - Browser sends JSON containing IT power (either `servers_power`, `storage_power`, `networking_power` or direct `it_equipment_power`), `cooling_power`, `total_facility_power`, and `unit`.
-   - `schemas.py` validates finite numeric inputs and cross-field constraints (`IT > 0`, `Cooling >= 0`, `Total > 0`, `Total >= IT + Cooling`).
-   - `calculations.py` computes `other_facility_power`, `pue`, `dcie`, power percentages, and efficiency tier.
-   - `recommendations.py` produces targeted recommendations based strictly on those computed metrics.
-   - FastAPI returns structured JSON (`200 OK`) or clear validation details (`422 Unprocessable Entity`).
-3. **Multi-Configuration Comparison (`POST /api/compare`)**:
-   - Accepts 2 or more named configurations using a shared unit.
-   - Validates and calculates each configuration independently, identifies the best/worst PUE & DCiE, computes potential savings, and returns comparison data + chart-ready arrays + comparative recommendations.
-4. **Optional Configuration History (`/api/configurations`)**:
-   - When `ENABLE_HISTORY_DB=true`, `POST /api/configurations` validates and calculates metrics on the server (never trusting client-entered PUE/DCiE), stores the record in SQLite, and returns the saved entry.
-   - `GET /api/configurations` lists saved entries ordered newest-first; `DELETE /api/configurations/{id}` removes an entry by ID.
+## 3. Request Lifecycle & Concurrency Model
+
+1. **Inbound Request:** `RequestContextMiddleware` assigns or sanitizes `X-Request-ID`, binds it into `request_id_ctx`, and measures latency.
+2. **Perimeter Guards:** `SecurityHeadersMiddleware` injects security headers and CSP; `TrustedHostMiddleware` enforces `ALLOWED_HOSTS`; `RequestBodyLimitMiddleware` caps both declared `Content-Length` and chunked bodies at `64 KiB` (`413`); `RateLimitMiddleware` optionally throttles requests (`429`).
+3. **Authentication & Validation:** Endpoints check `X-API-Key` / `Authorization: Bearer` via constant-time `hmac.compare_digest` when enabled, and parse JSON payloads into exact `Decimal` request models (`422` on violations).
+4. **Execution Threading:** Pure CPU routes (`/api/v1/calculate`, `/api/v1/compare`) run as `async def`, while synchronous SQLite endpoints (`/health/ready`, `/api/v1/configurations*`) run as regular `def` handlers so FastAPI executes them in AnyIO's worker threadpool without blocking the asyncio event loop.
+5. **Error Normalization:** Validation, domain, repository (`503`), auth (`401`/`403`), rate limit (`429`), payload size (`413`), and unexpected `500` errors all serialize into `{"detail": ..., "code": ..., "errors": [...]}` with `X-Request-ID`.
 
 ---
 
-## 4. Mathematical Model & Thresholds
+## 4. Database Schema & Versioned Migrations
 
-- **IT Equipment Power**: $\text{IT} = \text{Servers} + \text{Storage} + \text{Networking}$ (or direct positive input)
-- **Power Usage Effectiveness**: $\text{PUE} = \frac{\text{Total Facility Power}}{\text{IT Equipment Power}}$ (Theoretical Ideal = $1.00$)
-- **Data Centre Infrastructure Efficiency**: $\text{DCiE} = \left(\frac{\text{IT Equipment Power}}{\text{Total Facility Power}}\right) \times 100\%$
-- **Other Facility Power**: $\text{Other} = \text{Total Facility Power} - \text{IT Equipment Power} - \text{Cooling Power}$
+SQLite persistence uses `PRAGMA user_version` with automatic pre-migration backups (`sqlite3.Connection.backup()`):
 
-### Documented Efficiency Thresholds
-
-| PUE Range | Equivalent DCiE | Status Label | Interpretation |
-|---|---|---|---|
-| `PUE == 1.00` | `100.0%` | Theoretical Ideal | All facility electricity powers IT equipment (zero overhead) |
-| `1.00 < PUE <= 1.20` | `83.3% – 99.9%` | Very Efficient | High-efficiency cooling and minimal distribution loss |
-| `1.20 < PUE <= 1.50` | `66.7% – 83.3%` | Efficient | Well-optimized modern infrastructure |
-| `1.50 < PUE <= 2.00` | `50.0% – 66.7%` | Moderate | Typical baseline; measurable savings likely in cooling/overhead |
-| `PUE > 2.00` | `< 50.0%` | Inefficient | Overhead exceeds IT equipment power; optimization required |
-
----
-
-## 5. Database Schema (Optional SQLite Storage)
-
-Stored in `DATABASE_PATH` (default `data/configurations.db`) via Python's standard-library `sqlite3`:
+- `001_initial.sql` (`user_version = 1`): Baseline 18-column `configurations` table.
+- `002_constraints.sql` (`user_version = 2`): Rebuilds `configurations` storing exact rounded decimal strings (`TEXT`) for power/metric columns, adds `CHECK` constraints (`unit IN ('kW', 'MW', 'W')`, positive IT power, non-negative cooling/other power, `pue >= 1.0`, valid `efficiency_tier`), and creates `idx_configurations_created_at` on `created_at`.
+- Connection settings: `PRAGMA journal_mode=WAL` (applied once at initialization), `PRAGMA busy_timeout=5000`, `PRAGMA foreign_keys=ON`, `PRAGMA synchronous=NORMAL` (applied per connection with explicit commit/rollback/close).
 
 ```sql
-CREATE TABLE IF NOT EXISTS configurations (
+CREATE TABLE configurations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    unit TEXT NOT NULL DEFAULT 'kW',
-    servers_power REAL,
-    storage_power REAL,
-    networking_power REAL,
-    it_equipment_power REAL NOT NULL,
-    cooling_power REAL NOT NULL,
-    total_facility_power REAL NOT NULL,
-    other_facility_power REAL NOT NULL,
-    pue REAL NOT NULL,
-    dcie REAL NOT NULL,
-    efficiency_status TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    configuration_name TEXT NOT NULL CHECK (length(trim(configuration_name)) > 0),
+    unit TEXT NOT NULL DEFAULT 'kW' CHECK (unit IN ('kW', 'MW', 'W')),
+    servers_power TEXT CHECK (servers_power IS NULL OR CAST(servers_power AS REAL) >= 0.0),
+    storage_power TEXT CHECK (storage_power IS NULL OR CAST(storage_power AS REAL) >= 0.0),
+    networking_power TEXT CHECK (networking_power IS NULL OR CAST(networking_power AS REAL) >= 0.0),
+    it_equipment_power TEXT NOT NULL CHECK (CAST(it_equipment_power AS REAL) > 0.0),
+    cooling_power TEXT NOT NULL CHECK (CAST(cooling_power AS REAL) >= 0.0),
+    total_facility_power TEXT NOT NULL CHECK (CAST(total_facility_power AS REAL) > 0.0),
+    other_facility_power TEXT NOT NULL CHECK (CAST(other_facility_power AS REAL) >= 0.0),
+    pue TEXT NOT NULL CHECK (CAST(pue AS REAL) >= 1.0),
+    dcie TEXT NOT NULL CHECK (CAST(dcie AS REAL) >= 0.0 AND CAST(dcie AS REAL) <= 100.0),
+    it_share_percent TEXT NOT NULL CHECK (CAST(it_share_percent AS REAL) >= 0.0 AND CAST(it_share_percent AS REAL) <= 100.0),
+    cooling_share_percent TEXT NOT NULL CHECK (CAST(cooling_share_percent AS REAL) >= 0.0 AND CAST(cooling_share_percent AS REAL) <= 100.0),
+    other_share_percent TEXT NOT NULL CHECK (CAST(other_share_percent AS REAL) >= 0.0 AND CAST(other_share_percent AS REAL) <= 100.0),
+    efficiency_tier TEXT NOT NULL CHECK (efficiency_tier IN ('ideal', 'very_efficient', 'efficient', 'moderate', 'inefficient')),
+    efficiency_status TEXT NOT NULL CHECK (length(trim(efficiency_status)) > 0),
+    created_at TEXT NOT NULL CHECK (length(trim(created_at)) > 0)
 );
+CREATE INDEX IF NOT EXISTS idx_configurations_created_at ON configurations (created_at);
 ```
-
-Because `ENABLE_HISTORY_DB=false` disables DB initialization cleanly, the core calculator and comparison modules remain functional even without persistent storage.

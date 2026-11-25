@@ -1,13 +1,13 @@
 """Unit tests for core PUE, DCiE, other facility power, comparison, and recommendations."""
 
-import pytest
+from decimal import Decimal
 
 from app.core.calculations import (
     CalculationInput,
     calculate_power_metrics,
     classify_efficiency,
-    compare_configurations,
 )
+from app.core.comparison import compare_configurations
 from app.services.recommendations import (
     generate_comparison_recommendations,
     generate_recommendations,
@@ -25,15 +25,15 @@ def test_reference_example_exact_metrics() -> None:
         )
     )
 
-    assert result.it_equipment_power == 500.0
-    assert result.cooling_power == 200.0
-    assert result.total_facility_power == 800.0
-    assert result.other_facility_power == 100.0
-    assert result.pue == 1.60
-    assert result.dcie == 62.5
-    assert result.it_share_percent == 62.5
-    assert result.cooling_share_percent == 25.0
-    assert result.other_share_percent == 12.5
+    assert result.it_equipment_power == Decimal("500")
+    assert result.cooling_power == Decimal("200")
+    assert result.total_facility_power == Decimal("800")
+    assert result.other_facility_power == Decimal("100")
+    assert result.pue == Decimal("1.60")
+    assert result.dcie == Decimal("62.5")
+    assert result.it_share_percent == Decimal("62.5")
+    assert result.cooling_share_percent == Decimal("25.0")
+    assert result.other_share_percent == Decimal("12.5")
     assert result.efficiency_tier == "moderate"
     assert result.efficiency_status == "Moderate"
     assert "1.00" in result.ideal_pue_note
@@ -52,12 +52,12 @@ def test_it_subsystem_breakdown_summation() -> None:
         )
     )
 
-    assert result.it_equipment_power == 500.0
-    assert result.servers_power == 350.0
-    assert result.storage_power == 100.0
-    assert result.networking_power == 50.0
-    assert result.pue == 1.60
-    assert result.dcie == 62.5
+    assert result.it_equipment_power == Decimal("500")
+    assert result.servers_power == Decimal("350")
+    assert result.storage_power == Decimal("100")
+    assert result.networking_power == Decimal("50")
+    assert result.pue == Decimal("1.60")
+    assert result.dcie == Decimal("62.5")
 
 
 def test_theoretical_ideal_pue_and_zero_cooling() -> None:
@@ -88,9 +88,9 @@ def test_decimal_precision_avoids_negative_other_power() -> None:
         )
     )
 
-    assert result.other_facility_power == 0.0
-    assert result.pue == 3.0
-    assert result.dcie == pytest.approx(33.33, abs=0.01)
+    assert result.other_facility_power == Decimal("0")
+    assert result.pue == Decimal("3.0000")
+    assert result.dcie == Decimal("33.33")
 
 
 def test_efficiency_thresholds_boundaries() -> None:
@@ -132,14 +132,14 @@ def test_compare_multiple_configurations_same_it_load() -> None:
 
     assert comparison.best_configuration == "Optimized Infrastructure"
     assert comparison.worst_configuration == "Traditional Data Centre"
-    assert comparison.best_pue == 1.25
-    assert comparison.worst_pue == 1.8
-    assert comparison.best_dcie == 80.0
-    assert comparison.worst_dcie == 55.56
-    assert comparison.pue_spread == 0.55
-    assert comparison.dcie_spread == 24.44
+    assert comparison.best_pue == Decimal("1.25")
+    assert comparison.worst_pue == Decimal("1.8")
+    assert comparison.best_dcie == Decimal("80.0")
+    assert comparison.worst_dcie == Decimal("55.56")
+    assert comparison.pue_spread == Decimal("0.55")
+    assert comparison.dcie_spread == Decimal("24.44")
     assert comparison.equal_it_load is True
-    assert comparison.facility_power_difference == 275.0
+    assert comparison.facility_power_difference == Decimal("275.0")
 
     comp_recs = generate_comparison_recommendations(comparison)
     assert any("Optimized Infrastructure" in rec.title for rec in comp_recs)

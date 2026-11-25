@@ -1,11 +1,12 @@
 """Validation tests covering mathematical invariants and invalid input rejection."""
 
 import math
-import pytest
-from pydantic import ValidationError
 
-from app.core.calculations import CalculationInput, calculate_power_metrics, compare_configurations
+import pytest
+from app.core.calculations import CalculationInput, calculate_power_metrics
+from app.core.comparison import compare_configurations
 from app.schemas import CompareConfigurationsRequest, PowerCalculationRequest
+from pydantic import ValidationError
 
 
 def test_reject_zero_and_negative_it_power() -> None:

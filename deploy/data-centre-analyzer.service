@@ -7,12 +7,28 @@ Type=simple
 User=ubuntu
 Group=ubuntu
 WorkingDirectory=/home/ubuntu/data-centre-efficiency-analyzer
-EnvironmentFile=/home/ubuntu/data-centre-efficiency-analyzer/.env
-ExecStart=/home/ubuntu/data-centre-efficiency-analyzer/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+
+# Safe fallback defaults when .env is absent
+Environment=HOST=127.0.0.1
+Environment=PORT=8000
+Environment=LOG_LEVEL=info
+
+# Leading '-' allows startup even if .env does not exist yet
+EnvironmentFile=-/home/ubuntu/data-centre-efficiency-analyzer/.env
+
+# Single worker avoids SQLite write contention; bind loopback behind Nginx
+ExecStart=/home/ubuntu/data-centre-efficiency-analyzer/.venv/bin/uvicorn app.main:app --host ${HOST} --port ${PORT} --workers 1 --log-level ${LOG_LEVEL} --proxy-headers --forwarded-allow-ips=127.0.0.1
+
 Restart=always
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
+
+# Systemd sandboxing
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/ubuntu/data-centre-efficiency-analyzer/data
 
 [Install]
 WantedBy=multi-user.target
