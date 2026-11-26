@@ -73,6 +73,7 @@ jobs:
         with:
           name: spa-dist
           path: app/static/dist
+          include-hidden-files: true
           retention-days: 7
 
   backend:
