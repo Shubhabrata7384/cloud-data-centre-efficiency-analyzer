@@ -1,6 +1,6 @@
 # Production & AWS EC2 Deployment Guide
 
-This guide covers deploying the hardened **Cloud-Based Data Centre Power Consumption and Efficiency Analyzer** using Docker or a single AWS EC2 Ubuntu instance (`systemd` + Nginx HTTPS + SQLite WAL backups).
+This guide covers deploying the hardened **Cloud-Based Data Centre Power Consumption and Efficiency Analyzer** on a single AWS EC2 Ubuntu instance (`systemd` + Nginx HTTPS + SQLite WAL backups).
 
 ---
 
@@ -11,7 +11,7 @@ Copy `.env.example` to `.env` (never commit `.env` to Git):
 | Variable | Production Default / Example | Purpose |
 |---|---|---|
 | `APP_ENV` | `production` | Enables JSON logs, disables `/docs` by default, enables history auth |
-| `HOST` | `127.0.0.1` | Bind loopback behind Nginx (`0.0.0.0` inside Docker) |
+| `HOST` | `127.0.0.1` | Bind loopback behind Nginx |
 | `PORT` | `8000` | Validated `1..65535` |
 | `LOG_LEVEL` | `info` | Honored by app loggers and systemd `ExecStart` |
 | `LOG_FORMAT` | `auto` (`json` in prod) | Structured single-line JSON logs with `request_id` |
@@ -52,7 +52,7 @@ Do **not** expose Uvicorn port `8000` publicly when Nginx is active.
 
 ### 1. Build Static Frontend & Install Locked Backend Dependencies
 ```bash
-# Build frontend static bundle once (or build via multi-stage Dockerfile)
+# Build frontend static bundle once
 (cd frontend && npm ci && npm run build)
 
 python3 -m venv .venv
@@ -86,18 +86,7 @@ If terminating TLS on an **AWS Application Load Balancer (ALB)** with **AWS Cert
 
 ---
 
-## 5. Docker Deployment (Single-Node SQLite)
-
-```bash
-docker compose up --build -d
-curl -fsS http://127.0.0.1:8000/health/live
-curl -fsS http://127.0.0.1:8000/health/ready
-```
-`docker-compose.yml` mounts the named `sqlite_data` volume at `/app/data` so configuration history survives container rebuilds.
-
----
-
-## 6. SQLite Backups, S3 Archival & Restoration
+## 5. SQLite Backups, S3 Archival & Restoration
 
 ### Automated Online Backup & S3 Upload
 [deploy/backup-sqlite.sh](../deploy/backup-sqlite.sh) uses Python's `sqlite3.Connection.backup()` (`app.repository.backup`) to safely snapshot WAL-mode SQLite databases without locking live readers and verifies `PRAGMA integrity_check`:
@@ -125,7 +114,7 @@ curl -fsS http://127.0.0.1:8000/health/ready
 
 ---
 
-## 7. Health Check Probes
+## 6. Health Check Probes
 
 - `GET /health/live` -> `200 {"status": "alive", ...}` (process liveness)
 - `GET /health/ready` & `GET /health` -> `200` when DB is disabled or passes a genuine SQLite write probe (`BEGIN IMMEDIATE; DELETE FROM configurations WHERE id = -1; ROLLBACK;`), or `503` when DB is read-only/unavailable.

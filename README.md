@@ -1,6 +1,6 @@
 # Cloud-Based Data Centre Power Consumption and Efficiency Analyzer
 
-An interactive, production-hardened modular monolith built with **Python / FastAPI**, **Pydantic v2 (`pydantic-settings`)**, **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + TanStack Query v5 + Chart.js v4**, and repository-backed **SQLite (WAL mode)** persistence to compute **PUE**, **DCiE**, and **Other Facility Power**, compare facility configurations, and deploy via Docker or Linux (`systemd` + Nginx HTTPS).
+An interactive, production-hardened modular monolith built with **Python / FastAPI**, **Pydantic v2 (`pydantic-settings`)**, **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + TanStack Query v5 + Chart.js v4**, and repository-backed **SQLite (WAL mode)** persistence to compute **PUE**, **DCiE**, and **Other Facility Power**, compare facility configurations, and deploy on Linux (`systemd` + Nginx HTTPS).
 
 ---
 
@@ -91,7 +91,7 @@ Versions below are verified against [pyproject.toml](pyproject.toml), [requireme
 | **Frontend Data & Forms** | TanStack Query `5.108.4`, React Hook Form `7.92.0`, Zod `4.6.7` (`zod/mini` with `jitless: true`), `decimal.js` `10.6.0` |
 | **Visualization & UI** | Chart.js `4.6.2` (lazy-loaded chunk), Lucide React `1.80.0`, self-hosted `Inter Variable` `.woff2` fonts |
 | **Testing & QA** | `pytest` `9.2.0`, `pytest-cov`, `hypothesis`, `httpx`, `ruff`, `mypy`, `pip-audit`, Vitest `3.2.7`, React Testing Library, Playwright `1.65.1`, `@axe-core/playwright`, ESLint `9.39.5`, Prettier `3.10.1` |
-| **Deployment** | Multi-stage `Dockerfile` (`node:22-alpine` -> `python:3.14-slim`), `docker-compose.yml`, GitHub Actions CI, `systemd`, Nginx |
+| **Deployment** | GitHub Actions CI, `systemd`, Nginx |
 
 ---
 
@@ -232,11 +232,8 @@ data-centre-efficiency-analyzer/
 │   ├── test_api.py
 │   ├── test_calculations.py
 │   └── test_validation.py
-├── .dockerignore
 ├── .env.example
 ├── .gitignore
-├── Dockerfile
-├── docker-compose.yml
 ├── pyproject.toml
 ├── requirements.txt
 ├── requirements-dev.txt
@@ -398,7 +395,6 @@ curl -X POST http://127.0.0.1:8000/api/v1/calculate \
 
 - **Python** `3.12+` (with `venv` and `pip`)
 - **Node.js** `22+` and `npm` (required to build the React SPA into `app/static/dist/` or run frontend tests)
-- **Docker & Docker Compose** (optional, for containerized execution)
 
 ---
 
@@ -440,7 +436,7 @@ Settings are loaded via [`app/config.py`](app/config.py) from environment variab
 | `ENABLE_SPA` | `true` | Serve React SPA HTML routes |
 | `SERVE_SPA_AT_ROOT` | `true` | Serve SPA at `/` (`false` serves at `/app` and redirects `/`) |
 | `VITE_HMR_CSP` | `false` | Relaxes CSP for Vite HMR only when `APP_ENV=development` **and** `VITE_HMR_CSP=true` |
-| `HOST` | `127.0.0.1` | Server bind address (`0.0.0.0` inside Docker) |
+| `HOST` | `127.0.0.1` | Server bind address |
 | `PORT` | `8000` | Server port (`1..65535`) |
 | `ENABLE_HISTORY_DB` | `true` | Enable/disable SQLite persistence |
 | `DATABASE_PATH` | `data/configurations.db` | SQLite database path (relative paths resolve from repo root) |
@@ -549,19 +545,6 @@ ALLOWED_HOSTS="your-domain.example,127.0.0.1" \
 ---
 
 ## Deployment Instructions
-
-### Docker & Docker Compose
-
-```bash
-# Build multi-stage image and run on http://127.0.0.1:8000
-docker compose up --build -d
-
-# Verify liveness and readiness
-curl -fsS http://127.0.0.1:8000/health/live
-curl -fsS http://127.0.0.1:8000/health/ready
-```
-
-[`Dockerfile`](Dockerfile) builds the React SPA in `node:22-alpine`, installs `requirements.lock` into `python:3.14-slim`, runs as non-root `appuser` with `--workers 1`, persists SQLite in `/app/data`, and includes a `HEALTHCHECK` against `/health/live`. When running `docker compose` with `APP_ENV=production`, pass `API_KEYS` and `ALLOWED_HOSTS` via environment variables or `.env`.
 
 ### Bare-Metal Linux / AWS EC2 (`systemd` + Nginx HTTPS)
 
