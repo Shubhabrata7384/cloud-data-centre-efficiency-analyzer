@@ -6,8 +6,13 @@ import { join, resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
 const REPO_ROOT = resolve(process.cwd(), "..");
-const VENV_PYTHON = resolve(REPO_ROOT, ".venv/bin/python");
-const PYTHON_BIN = existsSync(VENV_PYTHON) ? VENV_PYTHON : "python3";
+const VENV_PYTHON_POSIX = resolve(REPO_ROOT, ".venv/bin/python");
+const VENV_PYTHON_WIN = resolve(REPO_ROOT, ".venv/Scripts/python.exe");
+const PYTHON_BIN = existsSync(VENV_PYTHON_POSIX)
+  ? VENV_PYTHON_POSIX
+  : existsSync(VENV_PYTHON_WIN)
+    ? VENV_PYTHON_WIN
+    : "python3";
 
 export interface TestServerHandle {
   baseUrl: string;

@@ -176,11 +176,17 @@ describe("HistoryTable, Pagination, AuthGate, and Delete Recovery", () => {
     });
 
     render(<App queryClient={createAppQueryClient()} />);
+
+    // Global header shows clear locked status without a prominent Connect API Key button
+    expect(screen.queryByTestId("header-unlock-btn")).not.toBeInTheDocument();
+    expect(screen.getByTestId("auth-status-badge")).toHaveTextContent("History Locked");
+
     await user.click(screen.getByRole("tab", { name: /^History$/i }));
 
     expect(
       await screen.findByTestId("auth-gate-banner", {}, { timeout: 5000 })
     ).toBeInTheDocument();
+    expect(screen.getByTestId("history-header-unlock-btn")).toBeInTheDocument();
 
     // Connect invalid key -> 401 clears key and reopens auth dialog
     await user.click(screen.getByTestId("history-unlock-btn"));

@@ -33,9 +33,17 @@ test("dashboard smoke, light-mode default, tier ladder, ResultsToolbar, Chart.js
   await page.getByTestId("theme-toggle-btn").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
-  // 2. Calculator starts cleanly with empty results state, then computes Reference Example
+  // 2. Calculator starts cleanly with empty results state, IT Equipment Power is editable, then computes Reference Example
   await expect(page.getByTestId("results-empty-state")).toBeVisible();
-  await page.getByRole("button", { name: "Calculate Efficiency" }).click();
+  const itPowerInput = page.getByLabel(/IT Equipment Power/i);
+  await expect(itPowerInput).toBeEnabled();
+  await expect(itPowerInput).toHaveValue("500");
+  await itPowerInput.fill("450");
+  await expect(page.getByLabel(/Other Facility Power/i)).toHaveValue("150 kW");
+  await expect(page.getByLabel(/Other Facility Power/i)).toHaveAttribute("readonly", "");
+  await page.getByRole("button", { name: "Reference Example", exact: true }).click();
+  await expect(itPowerInput).toHaveValue("500");
+  await expect(page.getByLabel(/Other Facility Power/i)).toHaveValue("100 kW");
 
   await expect(page.getByTestId("result-pue")).toHaveText("1.6000");
   await expect(page.getByTestId("result-pue-ideal")).toHaveText("Ideal: 1.0000");

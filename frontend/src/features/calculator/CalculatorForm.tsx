@@ -45,6 +45,8 @@ const KNOWN_FORM_FIELDS = new Set<keyof CalculatorFormValues>([
   "total_facility_power",
 ]);
 
+const SUBSYSTEM_FIELDS = ["servers_power", "storage_power", "networking_power"] as const;
+
 export function CalculatorForm({
   externalValues,
   serverError,
@@ -56,6 +58,7 @@ export function CalculatorForm({
     register,
     handleSubmit,
     watch,
+    getValues,
     setValue,
     setError,
     clearErrors,
@@ -132,6 +135,26 @@ export function CalculatorForm({
     onClearResults();
   };
 
+  const handleDirectItChange = () => {
+    if (getValues("cross_check_direct_it")) return;
+    if (SUBSYSTEM_FIELDS.some((field) => !isBlankInput(getValues(field)))) {
+      // Editing IT Equipment Power directly switches out of subsystem-driven mode unless cross-checking.
+      for (const field of SUBSYSTEM_FIELDS) {
+        setValue(field, "", { shouldValidate: false });
+      }
+      clearErrors([...SUBSYSTEM_FIELDS]);
+    }
+  };
+
+  const handleSubsystemChange = () => {
+    if (getValues("cross_check_direct_it")) return;
+    const subsystemValues = SUBSYSTEM_FIELDS.map((field) => getValues(field));
+    const anyFilled = subsystemValues.some((val) => !isBlankInput(val));
+    const nextIt = anyFilled ? formatFixedDecimal(sumDecimals(subsystemValues)) : "";
+    setValue("it_equipment_power", nextIt, { shouldValidate: false });
+    clearErrors("it_equipment_power");
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -201,19 +224,14 @@ export function CalculatorForm({
                 type="text"
                 inputMode="decimal"
                 numeric
-                disabled={hasSubsystems && !crossCheckDirect}
-                placeholder={
-                  hasSubsystems && !crossCheckDirect
-                    ? `Derived: ${formatFixedDecimal(subsystemSum)} ${unit}`
-                    : "e.g., 500"
-                }
+                placeholder="e.g., 500"
                 hint={
                   hasSubsystems && !crossCheckDirect
-                    ? `Using Decimal subsystem sum (${formatFixedDecimal(subsystemSum)} ${unit}).`
+                    ? `Synced from breakdown (${formatFixedDecimal(subsystemSum)} ${unit}); editing switches to direct IT input.`
                     : "Direct total IT load (> 0), or enter breakdown below."
                 }
                 error={errors.it_equipment_power?.message}
-                {...register("it_equipment_power")}
+                {...register("it_equipment_power", { onChange: handleDirectItChange })}
               />
 
               <Input
@@ -288,7 +306,7 @@ export function CalculatorForm({
                     numeric
                     placeholder="Omitted"
                     error={errors.servers_power?.message}
-                    {...register("servers_power")}
+                    {...register("servers_power", { onChange: handleSubsystemChange })}
                   />
                   <Input
                     id="calc-storage-power"
@@ -298,7 +316,7 @@ export function CalculatorForm({
                     numeric
                     placeholder="Omitted"
                     error={errors.storage_power?.message}
-                    {...register("storage_power")}
+                    {...register("storage_power", { onChange: handleSubsystemChange })}
                   />
                   <Input
                     id="calc-networking-power"
@@ -308,7 +326,7 @@ export function CalculatorForm({
                     numeric
                     placeholder="Omitted"
                     error={errors.networking_power?.message}
-                    {...register("networking_power")}
+                    {...register("networking_power", { onChange: handleSubsystemChange })}
                   />
                 </div>
 
@@ -319,9 +337,16 @@ export function CalculatorForm({
                       type="checkbox"
                       checked={crossCheckDirect}
                       onChange={(e) => {
-                        setValue("cross_check_direct_it", e.target.checked, {
+                        const checked = e.target.checked;
+                        setValue("cross_check_direct_it", checked, {
                           shouldValidate: true,
                         });
+                        if (
+                          !checked &&
+                          SUBSYSTEM_FIELDS.some((field) => !isBlankInput(getValues(field)))
+                        ) {
+                          handleSubsystemChange();
+                        }
                         void trigger();
                       }}
                       className="h-4 w-4 rounded border-border-strong accent-accent cursor-pointer"

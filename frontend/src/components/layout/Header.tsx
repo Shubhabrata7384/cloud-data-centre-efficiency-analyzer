@@ -1,4 +1,4 @@
-import { KeyRound, Lock, ShieldCheck } from "lucide-react";
+import { Lock, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/context/AuthContext";
@@ -15,7 +15,7 @@ export interface HeaderProps {
 }
 
 export function Header({ readiness, health, historyAuthRequired }: HeaderProps) {
-  const { isUnlocked, isReadOnlyKey, openAuthDialog, clearApiKeySession } = useAuth();
+  const { isUnlocked, isReadOnlyKey, clearApiKeySession } = useAuth();
 
   return (
     <header className="sticky top-0 z-40 border-b border-border-subtle bg-bg-surface/95 backdrop-blur-sm">
@@ -48,15 +48,10 @@ export function Header({ readiness, health, historyAuthRequired }: HeaderProps) 
                 </Button>
               </div>
             ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="header-unlock-btn"
-                onClick={() => openAuthDialog()}
-              >
-                <KeyRound aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-                <span>Connect API Key</span>
-              </Button>
+              <Badge data-testid="auth-status-badge" tone="neutral">
+                <Lock aria-hidden="true" className="h-3 w-3 text-text-muted" />
+                <span>History Locked</span>
+              </Badge>
             )
           ) : (
             <Badge data-testid="auth-status-badge" tone="neutral">

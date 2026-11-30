@@ -145,7 +145,7 @@ function DashboardWorkspace() {
 
   const saveDisabledReason = (() => {
     if (historyAuthRequired && !isUnlocked) {
-      return "Connect an operator API key to save to history.";
+      return "Connect an operator API key in the History tab to save configurations.";
     }
     if (isReadOnlyKey) {
       return "Read-only API key cannot save configurations.";

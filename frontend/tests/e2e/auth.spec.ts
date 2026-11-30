@@ -53,16 +53,22 @@ test("D-4 production auth gating, CSP, zero secret persistence, 403 read-only, a
   expect(html).not.toContain(ADMIN_KEY);
   expect(html).not.toContain(READONLY_KEY);
 
-  // Calculator stays functional without key
+  // Calculator stays functional without key; global header has no Connect API Key CTA
+  await expect(page.getByTestId("header-unlock-btn")).toHaveCount(0);
+  await expect(page.getByTestId("auth-status-badge")).toHaveText("History Locked");
   await page.getByRole("button", { name: "Calculate Efficiency" }).click();
   await expect(page.getByTestId("result-pue")).toHaveText("1.6000");
 
-  // Save to History disabled until unlocked
+  // Save to History disabled until unlocked with explanation pointing to History
   await expect(page.getByRole("button", { name: "Save to History" })).toBeDisabled();
+  await expect(page.getByTestId("results-toolbar")).toContainText(
+    "Connect an operator API key in the History tab to save configurations."
+  );
 
-  // History shows AuthGateBanner
+  // History shows AuthGateBanner and contextual Connect API Key buttons
   await page.getByRole("tab", { name: "History" }).click();
   await expect(page.getByTestId("auth-gate-banner")).toBeVisible();
+  await expect(page.getByTestId("history-header-unlock-btn")).toBeVisible();
 
   // Connect read-only key -> list succeeds, key never stored in localStorage/sessionStorage
   await page.getByTestId("history-unlock-btn").click();
